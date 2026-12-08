@@ -162,11 +162,40 @@ export function parse(S, options) {
                         const startDoctype = pos + 1;
                         pos += 2;
                         var encapsuled = false;
-                        while ((S.charCodeAt(pos) !== closeBracketCC || encapsuled === true) && S[pos]) {
-                            if (S.charCodeAt(pos) === openCornerBracketCC) {
+                        while (S[pos]) {
+                            var dCc = S.charCodeAt(pos);
+                            if (dCc === doubleQuoteCC || dCc === singleQuoteCC) {
+                                // quoted literal (entity value, SYSTEM/PUBLIC id):
+                                // skip to the matching quote so ']' and '>' inside
+                                // literals don't end the doctype early
+                                var quoteEnd = S.indexOf(S[pos], pos + 1);
+                                pos = quoteEnd === -1 ? S.length : quoteEnd + 1;
+                                continue;
+                            }
+                            if (
+                                dCc === exclamationCC &&
+                                S.charCodeAt(pos + 1) === minusCC &&
+                                S.charCodeAt(pos + 2) === minusCC
+                            ) {
+                                // comment inside the internal subset
+                                var dCommentEnd = S.indexOf('-->', pos);
+                                pos = dCommentEnd === -1 ? S.length : dCommentEnd + 3;
+                                continue;
+                            }
+                            if (dCc === questionMarkCC) {
+                                // processing instruction inside the internal subset
+                                var dPiEnd = S.indexOf('?>', pos);
+                                pos = dPiEnd === -1 ? S.length : dPiEnd + 2;
+                                continue;
+                            }
+                            if (dCc === openCornerBracketCC) {
                                 encapsuled = true;
-                            } else if (encapsuled === true && S.charCodeAt(pos) === closeCornerBracketCC) {
+                            } else if (dCc === closeCornerBracketCC && encapsuled) {
                                 encapsuled = false;
+                            } else if (dCc === closeBracketCC) {
+                                if (!encapsuled) {
+                                    break;
+                                }
                             }
                             pos++;
                         }
@@ -235,8 +264,11 @@ export function parse(S, options) {
         const tagName = parseName();
         const isProcessingInstruction = tagName[0] === '?';
         const instructionContentStart = pos;
+        // a processing instruction may contain any character except '?>'
+        // (PI ::= '<?' PITarget (S (Char* - (Char* '?>' Char*)))? '?>')
+        const instructionEnd = isProcessingInstruction ? S.indexOf('?>', pos) : -1;
         /** @type {Record<string, string | null>} */
-        const attributes = {};
+        let attributes = {};
         /** @type {(import('./tXml').TNode | string)[]} */
         let children = [];
 
@@ -269,6 +301,15 @@ export function parse(S, options) {
                     var code = S.charCodeAt(pos);
                     if (code === singleQuoteCC || code === doubleQuoteCC) {
                         value = parseString();
+                        if (isProcessingInstruction && (pos === -1 || pos > instructionEnd)) {
+                            // a quote after '=' in a PI does not start an attribute
+                            // value that reaches into or past the end of the PI:
+                            // drop pseudo-attributes, keep the PI content as text
+                            // and continue parsing after '?>'
+                            attributes = {};
+                            pos = instructionEnd === -1 ? S.length : instructionEnd;
+                            break;
+                        }
                         if (pos === -1) {
                             return {
                                 tagName,

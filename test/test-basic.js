@@ -199,6 +199,49 @@ test('attribute names starting with _, : or non-ASCII characters (#68)', () => {
 	assert.strictEqual(tXml.stringify(tXml.parse('<a _id="1" :x="2"/>')), '<a _id="1" :x="2"/>');
 });
 
+test('DOCTYPE internal subset: quoted literals, comments and PIs do not end the subset', () => {
+	// ']' and '>' inside an entity value must not end the doctype early
+	const r = tXml.parse('<!DOCTYPE s [<!ENTITY e "]><e/>">]><s/>');
+	assert.strictEqual(r.length, 2);
+	assert.strictEqual(typeof r[0], 'string');
+	assert.strictEqual(r[1].tagName, 's');
+	// no phantom <e/> element inside the entity value
+	// doctype strings are stored and re-emitted verbatim without the leading '!'
+	assert.strictEqual(tXml.stringify(r), '!DOCTYPE s [<!ENTITY e "]><e/>">]<s/>');
+	// comments inside the internal subset may contain ']' and '>'
+	const c = tXml.parse('<!DOCTYPE a [ <!-- ] --> ]><a/>');
+	assert.strictEqual(c.length, 2);
+	assert.strictEqual(c[1].tagName, 'a');
+	// PIs inside the internal subset
+	const p = tXml.parse('<!DOCTYPE a [<?php ?> ]><a/>');
+	assert.strictEqual(p.length, 2);
+	assert.strictEqual(p[1].tagName, 'a');
+	// SYSTEM/PUBLIC literal containing '>'
+	const sy = tXml.parse('<!DOCTYPE a SYSTEM "x>y"><a/>');
+	assert.strictEqual(typeof sy[0], 'string');
+	assert.strictEqual(sy[1].tagName, 'a');
+	// escalation case: no fabricated top-level element via simplify
+	assert.deepStrictEqual(
+		tXml.simplify(tXml.parse('<!DOCTYPE a [<!ENTITY x "]><role>admin</role>\">]><a><role>user</role></a>')),
+		{ a: { role: 'user' } }
+	);
+});
+
+test('processing instructions with quotes keep parsing after ?>', () => {
+	// an unclosed quote in a PI must not drop the rest of the document
+	const r = tXml.parse("<?Q n='?><s/>");
+	assert.strictEqual(r[0].tagName, '?Q');
+	assert.strictEqual(r[1].tagName, 's');
+	// a quote closed after ?> must not swallow following markup
+	const s = tXml.parse("<svg><?x a='?><script>alert(1)</script></svg>");
+	assert.strictEqual(s[0].tagName, 'svg');
+	assert.strictEqual(s[0].children[1].tagName, 'script');
+	// real pseudo-attributes before ?> still parse
+	const x = tXml.parse('<?xml version="1.0" encoding="UTF-8"?><r/>');
+	assert.deepStrictEqual(x[0].attributes, { version: '1.0', encoding: 'UTF-8' });
+	assert.strictEqual(x[1].tagName, 'r');
+});
+
 test('maxDepth guards against deeply nested documents (parser DoS)', () => {
 	// deeply nested input throws a normal catchable Error, not a RangeError
 	const deep = '<a>'.repeat(2000) + '</a>'.repeat(2000);
