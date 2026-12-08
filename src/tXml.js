@@ -90,6 +90,8 @@ export function parse(S, options) {
     var openCornerBracketCC = '['.charCodeAt(0);
     var closeCornerBracketCC = ']'.charCodeAt(0);
     var questionCC = '?'.charCodeAt(0);
+    var underscoreCC = '_'.charCodeAt(0);
+    var colonCC = ':'.charCodeAt(0);
 
     function isXmlDeclarationTag(tagName) {
         return typeof tagName === 'string' && tagName.toLowerCase() === '?xml';
@@ -240,8 +242,8 @@ export function parse(S, options) {
             !(isProcessingInstruction && S.charCodeAt(pos) === questionMarkCC && S.charCodeAt(pos + 1) === closeBracketCC)
         ) {
             var c = S.charCodeAt(pos);
-            if ((c > 64 && c < 91) || (c > 96 && c < 123)) {
-                //if('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ'.indexOf(S[pos])!==-1 ){
+            // XML NameStartChar: A-Z a-z, '_', ':', or any non-ASCII character
+            if ((c > 64 && c < 91) || (c > 96 && c < 123) || c === underscoreCC || c === colonCC || c > 127) {
                 var name = parseName();
                 /** @type {string | null} */
                 var value = null;

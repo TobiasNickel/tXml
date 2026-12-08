@@ -182,6 +182,23 @@ test('getElementsByClassName', () => {
 	assert.deepStrictEqual(x, xShould);
 });
 
+test('attribute names starting with _, : or non-ASCII characters (#68)', () => {
+	assert.deepStrictEqual(tXml.parse('<a _id="1"/>')[0].attributes, { _id: '1' });
+	assert.deepStrictEqual(tXml.parse('<a élève="1"/>')[0].attributes, { élève: '1' });
+	assert.deepStrictEqual(tXml.parse('<a 中="1"/>')[0].attributes, { 中: '1' });
+	assert.deepStrictEqual(tXml.parse('<a :x="1"/>')[0].attributes, { ':x': '1' });
+	assert.deepStrictEqual(tXml.parse('<a b="1" _="2"/>')[0].attributes, { b: '1', _: '2' });
+	// no more collisions between id and _id
+	assert.deepStrictEqual(tXml.parse('<a id="1" _id="2"/>')[0].attributes, { id: '1', _id: '2' });
+	// namespaced values keep working
+	assert.deepStrictEqual(tXml.parse('<ns:tag xmlns:ns="http://x" attr="1"/>')[0].attributes, {
+		'xmlns:ns': 'http://x',
+		attr: '1'
+	});
+	// roundtrip
+	assert.strictEqual(tXml.stringify(tXml.parse('<a _id="1" :x="2"/>')), '<a _id="1" :x="2"/>');
+});
+
 test('attribute without value', () => {
 	const s = '<test><something flag></something></test>';
 	assert.deepStrictEqual(tXml.stringify(tXml.parse(s)), '<test><something flag/></test>');
