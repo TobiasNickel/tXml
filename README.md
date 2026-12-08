@@ -18,7 +18,7 @@ A tiny, fast, and modern XML/HTML parser for JavaScript. Works everywhere: Node.
 
 ## Why tXml?
 
-1. **Tiny** - ~1.5kb minified + gzipped
+1. **Tiny** - ~2.7kb minified + gzipped
 2. **Fast** - 5-10x faster than sax/xml2js, 2-3x faster than fast-xml-parser
 3. **Zero dependencies** - No bloat, no security concerns
 4. **Universal** - Works in Node.js, Deno, Bun, browsers, and workers
@@ -295,7 +295,7 @@ Import only what you need:
 // Full package (includes streams, ~3kb)
 import * as tXml from 'txml';
 
-// Parser only (no Node.js deps, ~1.5kb)
+// Parser only (no Node.js deps, ~2kb)
 import { parse, simplify } from 'txml/txml';
 
 // Stream only
