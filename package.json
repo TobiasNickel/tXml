@@ -1,6 +1,6 @@
 {
     "name": "txml",
-    "version": "6.0.3",
+    "version": "6.0.4",
     "description": "fastest XML DOM Parser for node/browser/worker",
     "type": "module",
     "main": "dist/index.cjs",
