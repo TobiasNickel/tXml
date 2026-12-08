@@ -5,6 +5,20 @@
  */
 
 /**
+ * Internal safety net against stack overflow from recursive tree walking
+ * (stringify, simplify, filter, toContentString) on very deep trees, e.g.
+ * user-constructed ones. Output of parse() is already bounded by the
+ * maxDepth option (default 1000), so this only kicks in for explicitly
+ * opted-in depths or hand-built trees. Throws a normal catchable Error
+ * instead of crashing with RangeError: Maximum call stack size exceeded.
+ */
+var MAX_TREE_DEPTH = 1000;
+
+function treeDepthError() {
+    return new Error('Maximum tree depth of ' + MAX_TREE_DEPTH + ' exceeded');
+}
+
+/**
  * Decode XML entities in text and attribute values.
  * Unknown or malformed entities are left unchanged.
  * @param {string} value
@@ -300,6 +314,7 @@ export function parse(S, options) {
 
                     var code = S.charCodeAt(pos);
                     if (code === singleQuoteCC || code === doubleQuoteCC) {
+                        var quotePos = pos;
                         value = parseString();
                         if (isProcessingInstruction && (pos === -1 || pos > instructionEnd)) {
                             // a quote after '=' in a PI does not start an attribute
@@ -311,11 +326,15 @@ export function parse(S, options) {
                             break;
                         }
                         if (pos === -1) {
-                            return {
-                                tagName,
-                                attributes,
-                                children,
-                            };
+                            // unterminated attribute value: fail loudly instead of
+                            // silently dropping the rest of the document
+                            var valueParsedText = S.substring(0, quotePos).split('\n');
+                            throw new Error(
+                                'Unterminated attribute value in <' + tagName + '>\nLine: ' +
+                                (valueParsedText.length - 1) +
+                                '\nColumn: ' + (valueParsedText[valueParsedText.length - 1].length + 1) +
+                                '\nChar: ' + S[quotePos]
+                            );
                         }
                     } else if (code && code !== closeBracketCC) {
                         // HTML-style unquoted attribute value: read until whitespace, '/', or '>'.
@@ -361,14 +380,27 @@ export function parse(S, options) {
         if (S.charCodeAt(pos - 1) !== slashCC && S.charCodeAt(pos - 1) !== questionCC) {
             if (tagName == "script") {
                 var start = pos + 1;
-                pos = S.indexOf('</script>', pos);
-                children = [S.slice(start, pos)];
-                pos += 9;
+                var scriptEnd = S.indexOf('</script>', pos);
+                if (scriptEnd === -1) {
+                    // unclosed <script>: the rest of the input is its content
+                    // (without this fallback indexOf's -1 would jump pos
+                    // back to the start and re-parse the document forever)
+                    children = [S.slice(start)];
+                    pos = S.length;
+                } else {
+                    children = [S.slice(start, scriptEnd)];
+                    pos = scriptEnd + 9;
+                }
             } else if (tagName == "style") {
                 var start = pos + 1;
-                pos = S.indexOf('</style>', pos);
-                children = [S.slice(start, pos)];
-                pos += 8;
+                var styleEnd = S.indexOf('</style>', pos);
+                if (styleEnd === -1) {
+                    children = [S.slice(start)];
+                    pos = S.length;
+                } else {
+                    children = [S.slice(start, styleEnd)];
+                    pos = styleEnd + 8;
+                }
             } else if (SelfClosingTags.indexOf(tagName) === -1) {
                 pos++;
                 depth++;
@@ -481,7 +513,20 @@ export function parse(S, options) {
  * @returns {Record<string, any> | string}
  */
 export function simplify(children) {
+    return simplifyAtDepth(children, 0);
+}
+
+/**
+ * @param {(import('./tXml').TNode | string)[] | string} children
+ * @param {number} depth
+ */
+function simplifyAtDepth(children, depth) {
+    if (depth > MAX_TREE_DEPTH) {
+        throw treeDepthError();
+    }
+
     if (typeof children === 'string') {
+        // parse() bounds its own depth, so restarting the count is safe
         return simplify(parse(children));
     }
 
@@ -507,7 +552,7 @@ export function simplify(children) {
         }
         if (!out[child.tagName])
             out[child.tagName] = [];
-        var kids = simplify(child.children);
+        var kids = simplifyAtDepth(child.children, depth + 1);
         out[child.tagName].push(kids);
         if (Object.keys(child.attributes).length && typeof kids === 'object' && !Array.isArray(kids)) {
             kids._attributes = child.attributes;
@@ -532,6 +577,19 @@ export function simplify(children) {
  * @returns {Record<string, any> | string | {_attributes: Record<string, string | null>, value: string}}
  */
 export function simplifyLostLess(children, parentAttributes = {}) {
+    return simplifyLostLessAtDepth(children, parentAttributes, 0);
+}
+
+/**
+ * @param {(import('./tXml').TNode | string)[]} children
+ * @param {Record<string, any>} parentAttributes
+ * @param {number} depth
+ */
+function simplifyLostLessAtDepth(children, parentAttributes, depth) {
+    if (depth > MAX_TREE_DEPTH) {
+        throw treeDepthError();
+    }
+
     /** @type {Record<string, any>} */
     var out = {};
     
@@ -553,7 +611,7 @@ export function simplifyLostLess(children, parentAttributes = {}) {
         }
         if (!out[child.tagName])
             out[child.tagName] = [];
-        var kids = simplifyLostLess(child.children || [], child.attributes);
+        var kids = simplifyLostLessAtDepth(child.children || [], child.attributes, depth + 1);
         out[child.tagName].push(kids);
         if (Object.keys(child.attributes).length && typeof kids === 'object' && !Array.isArray(kids)) {
             kids._attributes = child.attributes;
@@ -581,6 +639,9 @@ export function filter(children, f, dept = 0, path = '') {
      * @param {string} currentPath
      */
     function walk(nodes, depth, currentPath) {
+        if (depth > MAX_TREE_DEPTH) {
+            throw treeDepthError();
+        }
         nodes.forEach(function(child, i) {
             if (typeof child !== 'object') return;
 
@@ -619,7 +680,7 @@ export function stringify(O, options) {
     /**
      * @param {(import('./tXml').TNode | string)[]} nodes
      */
-    function writeChildren(nodes) {
+    function writeChildren(nodes, depth) {
         if (nodes) {
             for (var i = 0; i < nodes.length; i++) {
                 var node = nodes[i];
@@ -627,7 +688,7 @@ export function stringify(O, options) {
                     var textNode = keepWhitespace ? node : node.trim();
                     out += encodeEntitiesEnabled ? encodeTextEntities(textNode) : textNode;
                 } else if (node) {
-                    writeNode(node);
+                    writeNode(node, depth);
                 }
             }
         }
@@ -660,8 +721,11 @@ export function stringify(O, options) {
     /**
     * @param {import('./tXml').TNode} N
      */
-    function writeNode(N) {
+    function writeNode(N, depth) {
         if (!N) return;
+        if (depth > MAX_TREE_DEPTH) {
+            throw treeDepthError();
+        }
         out += "<" + N.tagName;
         for (var i in N.attributes) {
             var attrValue = N.attributes[i];
@@ -699,10 +763,10 @@ export function stringify(O, options) {
         }
 
         out += '>';
-        writeChildren(N.children);
+        writeChildren(N.children, depth + 1);
         out += '</' + N.tagName + '>';
     }
-    writeChildren(Array.isArray(O) ? O : [O]);
+    writeChildren(Array.isArray(O) ? O : [O], 0);
 
     return out;
 }
@@ -716,15 +780,28 @@ export function stringify(O, options) {
  * @return {string}
  */
 export function toContentString(tDom) {
+    return toContentStringAtDepth(tDom, 0);
+}
+
+/**
+ * @param {import('./tXml').TNode | (import('./tXml').TNode | string)[] | string} tDom
+ * @param {number} depth
+ */
+function toContentStringAtDepth(tDom, depth) {
+    if (depth > MAX_TREE_DEPTH) {
+        throw treeDepthError();
+    }
     if (Array.isArray(tDom)) {
         var out = '';
         tDom.forEach(function(e) {
-            out += ' ' + toContentString(e);
+            // arrays don't add depth; only element nodes do, so the count
+            // matches the number of nesting levels
+            out += ' ' + toContentStringAtDepth(e, depth);
             out = out.trim();
         });
         return out;
     } else if (typeof tDom === 'object' && tDom !== null) {
-        return toContentString(tDom.children)
+        return toContentStringAtDepth(tDom.children, depth + 1)
     } else {
         return ' ' + tDom;
     }

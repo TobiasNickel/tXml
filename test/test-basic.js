@@ -199,6 +199,64 @@ test('attribute names starting with _, : or non-ASCII characters (#68)', () => {
 	assert.strictEqual(tXml.stringify(tXml.parse('<a _id="1" :x="2"/>')), '<a _id="1" :x="2"/>');
 });
 
+test('unclosed script and style elements consume the rest of the input (#70)', () => {
+	// previously indexOf returned -1, pos jumped back to the document start
+	// and truncated/hostile input re-parsed forever until OOM
+	assert.deepStrictEqual(tXml.parse('<script>a'), [{ tagName: 'script', attributes: {}, children: ['a'] }]);
+	assert.deepStrictEqual(
+		tXml.parse('<div class="a"><p>x</p><script'),
+		[{ tagName: 'div', attributes: { class: 'a' }, children: [{ tagName: 'p', attributes: {}, children: ['x'] }, { tagName: 'script', attributes: {}, children: [''] }] }]
+	);
+	assert.deepStrictEqual(tXml.parse('<style>a{}'), [{ tagName: 'style', attributes: {}, children: ['a{}'] }]);
+	// closed elements keep working as before
+	assert.deepStrictEqual(
+		tXml.parse('<script>var x=1</script><b/>'),
+		[{ tagName: 'script', attributes: {}, children: ['var x=1'] }, { tagName: 'b', attributes: {}, children: [] }]
+	);
+});
+
+test('unterminated attribute value throws instead of silently truncating', () => {
+	// previously the rest of the document was dropped without any error
+	assert.throws(
+		() => tXml.parse('<a id="oops><b>text</b>'),
+		/Unterminated attribute value in <a>/
+	);
+	// with line/column information
+	assert.throws(
+		() => tXml.parse('<a>\n  <b id="oops>'),
+		/Line: 1[\s\S]*Column: 9/
+	);
+	// valid documents are unaffected
+	assert.deepStrictEqual(tXml.parse('<a id="x">y</a>'), [{ tagName: 'a', attributes: { id: 'x' }, children: ['y'] }]);
+	// unterminated quotes in PIs keep their lenient behavior (José's case)
+	assert.strictEqual(tXml.parse("<?Q n='?><s/>")[1].tagName, 's');
+});
+
+test('tree walking helpers guard against very deep user-constructed trees', () => {
+	const root = { tagName: 'root', attributes: {}, children: [] };
+	let x = root;
+	for (let i = 0; i < 5000; i++) {
+		const c = { tagName: 'b', attributes: {}, children: [] };
+		x.children.push(c);
+		x = c;
+	}
+	assert.throws(() => tXml.stringify(root), /Maximum tree depth of 1000/);
+	assert.throws(() => tXml.simplify([root]), /Maximum tree depth of 1000/);
+	assert.throws(() => tXml.simplifyLostLess([root]), /Maximum tree depth of 1000/);
+	assert.throws(() => tXml.filter([root], () => true), /Maximum tree depth of 1000/);
+	assert.throws(() => tXml.toContentString(root), /Maximum tree depth of 1000/);
+	// 999 levels still work everywhere
+	const ok = { tagName: 'root', attributes: {}, children: [] };
+	let y = ok;
+	for (let i = 0; i < 999; i++) {
+		const c = { tagName: 'b', attributes: {}, children: [] };
+		y.children.push(c);
+		y = c;
+	}
+	assert.ok(tXml.stringify(ok).length > 0);
+	assert.ok(tXml.toContentString(ok).length >= 0);
+});
+
 test('DOCTYPE internal subset: quoted literals, comments and PIs do not end the subset', () => {
 	// ']' and '>' inside an entity value must not end the doctype early
 	const r = tXml.parse('<!DOCTYPE s [<!ENTITY e "]><e/>">]><s/>');
