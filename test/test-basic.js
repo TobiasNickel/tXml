@@ -199,6 +199,23 @@ test('attribute names starting with _, : or non-ASCII characters (#68)', () => {
 	assert.strictEqual(tXml.stringify(tXml.parse('<a _id="1" :x="2"/>')), '<a _id="1" :x="2"/>');
 });
 
+test('maxDepth guards against deeply nested documents (parser DoS)', () => {
+	// deeply nested input throws a normal catchable Error, not a RangeError
+	const deep = '<a>'.repeat(2000) + '</a>'.repeat(2000);
+	assert.throws(() => tXml.parse(deep), /Maximum element nesting depth of 1000/);
+	// documents at the default limit still parse
+	const atLimit = '<a>'.repeat(1000) + '</a>'.repeat(1000);
+	assert.ok(Array.isArray(tXml.parse(atLimit)));
+	// custom limits are respected
+	assert.throws(
+		() => tXml.parse('<a><b><c><d/></c></b></a>', { maxDepth: 2 }),
+		/Maximum element nesting depth of 2/
+	);
+	assert.ok(Array.isArray(tXml.parse('<a><b><c/></b></a>', { maxDepth: 2 })));
+	// opt-out
+	assert.ok(Array.isArray(tXml.parse('<a><b/></a>', { maxDepth: Infinity })));
+});
+
 test('attribute without value', () => {
 	const s = '<test><something flag></something></test>';
 	assert.deepStrictEqual(tXml.stringify(tXml.parse(s)), '<test><something flag/></test>');

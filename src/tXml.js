@@ -75,6 +75,11 @@ export function parse(S, options) {
     var keepWhitespace = options.keepWhitespace !== undefined ? !!options.keepWhitespace : !!options.keepWhitespaces;
     var decodeEntitiesEnabled = !!options.decodeEntities;
     var skipXmlDeclaration = !!options.skipXmlDeclaration;
+    // Guard against uncontrolled recursion (parser DoS, CWE-674):
+    // parseChildren and parseNode recurse once per nesting level, so deeply
+    // nested documents could crash the process with a RangeError before.
+    var maxDepth = options.maxDepth !== undefined ? options.maxDepth : 1000;
+    var depth = 0;
 
     var openBracket = "<";
     var openBracketCC = "<".charCodeAt(0);
@@ -325,7 +330,12 @@ export function parse(S, options) {
                 pos += 8;
             } else if (SelfClosingTags.indexOf(tagName) === -1) {
                 pos++;
+                depth++;
+                if (depth > maxDepth) {
+                    throw new Error('Maximum element nesting depth of ' + maxDepth + ' exceeded while parsing');
+                }
                 children = parseChildren(tagName);
+                depth--;
             } else {
                 pos++
             }

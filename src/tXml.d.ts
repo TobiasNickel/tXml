@@ -56,6 +56,12 @@ export interface ParseOptions {
     attrValue?: string;
     /** Filter function to apply to nodes */
     filter?: (node: TNode, index: number, depth: number, path: string) => boolean;
+    /**
+     * Maximum element nesting depth. Parsing throws a catchable Error when
+     * exceeded, protecting against stack-overflow DoS on deeply nested input.
+     * Default: 1000
+     */
+    maxDepth?: number;
 }
 
 /**

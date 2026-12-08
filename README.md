@@ -107,6 +107,7 @@ const result = parse('<user><name>Alice</name></user>');
 - `selfClosingTags: string[]` - Tags that are self-closing (void elements) (default: ['img', 'br', 'input', 'meta', 'link', 'hr'])
 - `noChildNodes: string[]` - **Deprecated:** Use `selfClosingTags` instead
 - `filter: (node, index, depth, path) => boolean` - Filter nodes during parsing
+- `maxDepth: number` - Maximum element nesting depth (default: 1000). Exceeding it throws a catchable `Error` instead of crashing with `RangeError: Maximum call stack size exceeded`. Protects against stack-overflow DoS when parsing untrusted, deeply nested XML.
 
 If you need to skip the XML declaration while parsing, pass `skipXmlDeclaration: true`:
 
