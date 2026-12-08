@@ -5,6 +5,7 @@
     "type": "module",
     "main": "dist/index.cjs",
     "module": "dist/index.mjs",
+    "sideEffects": false,
     "scripts": {
         "build": "rollup -c && npm run types:copy",
         "types:copy": "cp src/*.d.ts dist/",
