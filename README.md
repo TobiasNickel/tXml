@@ -20,12 +20,14 @@ A tiny, fast, and modern XML/HTML parser for JavaScript. Works everywhere: Node.
 
 1. **Tiny** - ~2.7kb minified + gzipped
 2. **Fast** - 5-10x faster than sax/xml2js, 2-3x faster than fast-xml-parser
-3. **Zero dependencies** - No bloat, no security concerns
+3. **Zero dependencies** - No bloat, minimal attack surface
 4. **Universal** - Works in Node.js, Deno, Bun, browsers, and workers
 5. **Fault-tolerant** - Parses even malformed XML
 6. **Simple API** - Easy to use and understand
 7. **Well-tested** - 100% test coverage
 8. **Modern** - ES Modules, TypeScript, Web Streams
+9. **AI-agent friendly** - A small, stable API (unchanged in spirit since 2015) that LLMs can use correctly on the first try, and a tolerant parser that recovers from the imperfect markup models often produce. Zero dependencies, plain-object output, and depth-limited parsing make it a good fit for agent pipelines that parse generated or untrusted XML
+10. **Security by construction** - tXml is a pure, deterministic function: no network access, no file system or `eval`, no external entity or schema resolution (no XXE, no entity-expansion attacks), and no runtime dependencies. Untrusted input is depth-limited (`maxDepth`), covered by a deterministic fuzz harness, and rejected with catchable errors instead of crashing the process (hardened in 6.0.4)
 
 ## Installation
 
